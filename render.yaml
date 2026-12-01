@@ -1,0 +1,103 @@
+# Blueprint de despliegue en Render para ZonasCompartidas (3 servicios web, plan free, región virginia).
+# IMPORTANTE: Verifica todos los campos, rutas de salud y variables en la pantalla de Render
+# antes de confirmar el despliegue. Todas las variables con sync: false deben cargarse manualmente
+# en el panel de Render (nunca guardar secretos ni URLs reales en el repositorio).
+
+services:
+  - type: web
+    name: reservas-service
+    runtime: python
+    plan: free
+    region: virginia
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn reservas_service.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health/ready
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13"
+      - key: ZC_DATABASE_URL
+        sync: false
+      - key: ZC_JWT_PUBLIC_KEY
+        sync: false
+      - key: ZC_JWKS_URL
+        sync: false
+      - key: ZC_JWT_ISSUER
+        value: zonas.local
+      - key: ZC_JWT_AUDIENCE
+        value: zonas-api
+      - key: ZC_HOLD_MINUTES
+        value: "15"
+      - key: ZC_OTLP_ENDPOINT
+        sync: false
+
+  - type: web
+    name: parqueadero-service
+    runtime: python
+    plan: free
+    region: virginia
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn parqueadero_service.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health/ready
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13"
+      - key: ZC_DATABASE_URL
+        sync: false
+      - key: ZC_JWT_PUBLIC_KEY
+        sync: false
+      - key: ZC_JWKS_URL
+        sync: false
+      - key: ZC_JWT_ISSUER
+        value: zonas.local
+      - key: ZC_JWT_AUDIENCE
+        value: zonas-api
+      - key: ZC_CAPACIDAD_PARQUEADERO
+        value: "20"
+      - key: ZC_TARIFA_HORA_PARQUEADERO
+        value: "5000"
+      - key: ZC_OTLP_ENDPOINT
+        sync: false
+
+  - type: web
+    name: bff-porteria
+    runtime: python
+    plan: free
+    region: virginia
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn bff_porteria.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health/live
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13"
+      - key: ZC_JWT_PUBLIC_KEY
+        sync: false
+      - key: ZC_JWKS_URL
+        sync: false
+      - key: ZC_JWT_ISSUER
+        value: zonas.local
+      - key: ZC_JWT_AUDIENCE
+        value: zonas-api
+      - key: ZC_RESERVAS_URL
+        sync: false
+      - key: ZC_PARQUEADERO_URL
+        sync: false
+      - key: ZC_TIMEOUT_CONEXION_MS
+        value: "15000"
+      - key: ZC_TIMEOUT_LECTURA_MS
+        value: "60000"
+      - key: ZC_REINTENTOS_MAX
+        value: "2"
+      - key: ZC_BACKOFF_TECHO
+        value: "0.1"
+      - key: ZC_GATHER_TIMEOUT
+        value: "155.0"
+      - key: ZC_BREAKER_UMBRAL
+        value: "0.5"
+      - key: ZC_BREAKER_VENTANA
+        value: "10"
+      - key: ZC_BREAKER_MUESTRA_MINIMA
+        value: "4"
+      - key: ZC_BREAKER_REPOSO
+        value: "30.0"
+      - key: ZC_OTLP_ENDPOINT
+        sync: false

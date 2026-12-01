@@ -1,0 +1,34 @@
+C4Container
+    title Diagrama de Contenedores (C4 Nivel 2) - Sistema ZonasCompartidas
+
+    Person(portero, "Portero / Vigilante", "Personal de portería del conjunto residencial")
+    Person(residente, "Residente / Admin", "Propietarios y administradores")
+
+    System_Boundary(c1, "ZonasCompartidas Microservicios") {
+        Container(edge, "Edge Router (Traefik v3.6)", "Traefik", "Único punto de entrada público (:80). RateLimit, routing y balanceo de carga")
+        Container(bff, "BFF Portería", "FastAPI / Python 3.13 (2 Réplicas)", "Servicio compuesto (:8003). Agregación paralela con asyncio.gather, reintentos y degradación")
+        Container(reservas, "Reservas Service", "FastAPI / Python 3.13 (2 Réplicas)", "Servicio core (:8001). Zonas, reservas franja única, pagos simulados")
+        Container(parqueadero, "Parqueadero Service", "FastAPI / Python 3.13", "Servicio core (:8002). Placas, cupos de parqueadero y cobro por hora")
+
+        ContainerDb(db_reservas, "SQLite Reservas", "SQLite3 WAL", "Base de datos local exclusiva de reservas")
+        ContainerDb(db_parqueadero, "SQLite Parqueadero", "SQLite3 WAL", "Base de datos local exclusiva de parqueadero")
+
+        Container(jaeger, "Jaeger All-in-One", "OpenTelemetry Collector", "Almacenamiento y UI de trazas distribuidas W3C")
+    }
+
+    Rel(residente, edge, "Usa /api/zonas, /api/reservas", "HTTPS/JSON")
+    Rel(portero, edge, "Consulta /v1/panel, /api/parqueadero", "HTTPS/JSON")
+
+    Rel(edge, bff, "Enruta /v1/panel, /v0/panel", "HTTP/JSON")
+    Rel(edge, reservas, "Enruta /api/zonas, /api/reservas", "HTTP/JSON (Round Robin)")
+    Rel(edge, parqueadero, "Enruta /api/parqueadero", "HTTP/JSON")
+
+    Rel(bff, reservas, "Consulta crítica: reservas de hoy", "HTTP/JSON (CircuitBreaker + Retry)")
+    Rel(bff, parqueadero, "Consulta opcional: ocupación", "HTTP/JSON (CircuitBreaker + Fallback)")
+
+    Rel(reservas, db_reservas, "Lectura/Escritura", "sqlite3 / thread")
+    Rel(parqueadero, db_parqueadero, "Lectura/Escritura", "sqlite3 / thread")
+
+    Rel_Back(jaeger, bff, "Exporta trazas OTLP", "gRPC :4317")
+    Rel_Back(jaeger, reservas, "Exporta trazas OTLP", "gRPC :4317")
+    Rel_Back(jaeger, parqueadero, "Exporta trazas OTLP", "gRPC :4317")

@@ -1,0 +1,42 @@
+sequenceDiagram
+    autonumber
+    title Secuencia de Resiliencia y Manejo de Fallas en BFF Portería (/v1/panel)
+
+    actor Portero as Cliente / Portería
+    participant Edge as Edge Router (Traefik)
+    participant BFF as BFF Portería (:8003)
+    participant Reservas as Reservas Service (:8001, Crítico)
+    participant Parqueadero as Parqueadero Service (:8002, Opcional)
+
+    Note over Portero, Parqueadero: CASO 1: Caída de Servicio Opcional (Parqueadero Caído / Timeout)
+    Portero->>Edge: GET /v1/panel (Host: api.zonas.local, Bearer Token)
+    Edge->>BFF: GET /v1/panel
+    par Invocación Concurrente con asyncio.gather
+        BFF->>Reservas: GET /api/reservas/hoy
+        Reservas-->>BFF: 200 OK [Reservas confirmadas]
+    and
+        BFF->>Parqueadero: GET /api/parqueadero/activos
+        Parqueadero--xBFF: Conexión rechazada / Timeout 5xx
+        Note over BFF: Retry con Backoff Jitter (max 3) -> Fallo
+        Note over BFF: CircuitBreaker registra fallo
+        Note over BFF: con_fallback devuelve None (Sin inventar datos)
+    end
+    Note over BFF: Agregación con degradación grácil
+    BFF-->>Edge: 200 OK (Header: X-Degradado: parqueadero, {"degradado": true, "parqueadero": null})
+    Edge-->>Portero: 200 OK (Vista degradada funcional para portería)
+
+    Note over Portero, Parqueadero: CASO 2: Caída de Servicio Crítico (Reservas Caído)
+    Portero->>Edge: GET /v1/panel (Host: api.zonas.local, Bearer Token)
+    Edge->>BFF: GET /v1/panel
+    par Invocación Concurrente con asyncio.gather
+        BFF->>Reservas: GET /api/reservas/hoy
+        Reservas--xBFF: Conexión rechazada / 5xx
+        Note over BFF: Retry con Backoff Jitter agota intentos
+        Note over BFF: CircuitBreaker abre circuito
+    and
+        BFF->>Parqueadero: GET /api/parqueadero/activos
+        Parqueadero-->>BFF: 200 OK [Datos de parqueadero]
+    end
+    Note over BFF: Falla en fuente crítica -> Imposible operar panel
+    BFF-->>Edge: 503 Service Unavailable ("Servicio crítico de reservas no disponible")
+    Edge-->>Portero: 503 Service Unavailable

@@ -1,0 +1,113 @@
+# Plan B local (Anexo D): PostgreSQL 17 con 2 bases y 2 roles aislados + 3 microservicios.
+# Sin Traefik. En producción el despliegue se realiza en Render (render.yaml) y Neon.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: postgres
+      RESERVAS_DB_PASSWORD: ${RESERVAS_DB_PASSWORD:?Define RESERVAS_DB_PASSWORD en .env}
+      PARQUEADERO_DB_PASSWORD: ${PARQUEADERO_DB_PASSWORD:?Define PARQUEADERO_DB_PASSWORD en .env}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d zonas_reservas && pg_isready -U ${POSTGRES_USER:-postgres} -d zonas_parqueadero"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - zonas_net
+
+  reservas-service:
+    build: .
+    command: uvicorn reservas_service.main:app --host 0.0.0.0 --port 8001 --no-access-log
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ZC_DATABASE_URL: postgresql://reservas_user:${RESERVAS_DB_PASSWORD:?Define RESERVAS_DB_PASSWORD en .env}@postgres:5432/zonas_reservas
+      ZC_JWT_PUBLIC_KEY: ${ZC_JWT_PUBLIC_KEY:?Define ZC_JWT_PUBLIC_KEY en .env (en una línea con \n)}
+      ZC_JWKS_URL: ${ZC_JWKS_URL:-}
+      ZC_JWT_ISSUER: ${ZC_JWT_ISSUER:?Define ZC_JWT_ISSUER en .env}
+      ZC_JWT_AUDIENCE: ${ZC_JWT_AUDIENCE:?Define ZC_JWT_AUDIENCE en .env}
+      ZC_HOLD_MINUTES: ${ZC_HOLD_MINUTES:?Define ZC_HOLD_MINUTES en .env}
+      ZC_OTLP_ENDPOINT: ${ZC_OTLP_ENDPOINT:-}
+    healthcheck:
+      test: ["CMD", "python", "-m", "nucleo.sonda", "8001", "/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - zonas_net
+
+  parqueadero-service:
+    build: .
+    command: uvicorn parqueadero_service.main:app --host 0.0.0.0 --port 8002 --no-access-log
+    ports:
+      - "8002:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ZC_DATABASE_URL: postgresql://parqueadero_user:${PARQUEADERO_DB_PASSWORD:?Define PARQUEADERO_DB_PASSWORD en .env}@postgres:5432/zonas_parqueadero
+      ZC_JWT_PUBLIC_KEY: ${ZC_JWT_PUBLIC_KEY:?Define ZC_JWT_PUBLIC_KEY en .env (en una línea con \n)}
+      ZC_JWKS_URL: ${ZC_JWKS_URL:-}
+      ZC_JWT_ISSUER: ${ZC_JWT_ISSUER:?Define ZC_JWT_ISSUER en .env}
+      ZC_JWT_AUDIENCE: ${ZC_JWT_AUDIENCE:?Define ZC_JWT_AUDIENCE en .env}
+      ZC_CAPACIDAD_PARQUEADERO: ${ZC_CAPACIDAD_PARQUEADERO:?Define ZC_CAPACIDAD_PARQUEADERO en .env}
+      ZC_TARIFA_HORA_PARQUEADERO: ${ZC_TARIFA_HORA_PARQUEADERO:?Define ZC_TARIFA_HORA_PARQUEADERO en .env}
+      ZC_OTLP_ENDPOINT: ${ZC_OTLP_ENDPOINT:-}
+    healthcheck:
+      test: ["CMD", "python", "-m", "nucleo.sonda", "8002", "/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - zonas_net
+
+  bff-porteria:
+    build: .
+    command: uvicorn bff_porteria.main:app --host 0.0.0.0 --port 8003 --no-access-log
+    ports:
+      - "8003:8003"
+    depends_on:
+      reservas-service:
+        condition: service_healthy
+      parqueadero-service:
+        condition: service_healthy
+    environment:
+      ZC_JWT_PUBLIC_KEY: ${ZC_JWT_PUBLIC_KEY:?Define ZC_JWT_PUBLIC_KEY en .env (en una línea con \n)}
+      ZC_JWKS_URL: ${ZC_JWKS_URL:-}
+      ZC_JWT_ISSUER: ${ZC_JWT_ISSUER:?Define ZC_JWT_ISSUER en .env}
+      ZC_JWT_AUDIENCE: ${ZC_JWT_AUDIENCE:?Define ZC_JWT_AUDIENCE en .env}
+      ZC_RESERVAS_URL: http://reservas-service:8001
+      ZC_PARQUEADERO_URL: http://parqueadero-service:8002
+      ZC_TIMEOUT_CONEXION_MS: ${ZC_TIMEOUT_CONEXION_MS:?Define ZC_TIMEOUT_CONEXION_MS en .env}
+      ZC_TIMEOUT_LECTURA_MS: ${ZC_TIMEOUT_LECTURA_MS:?Define ZC_TIMEOUT_LECTURA_MS en .env}
+      ZC_REINTENTOS_MAX: ${ZC_REINTENTOS_MAX:?Define ZC_REINTENTOS_MAX en .env}
+      ZC_BACKOFF_TECHO: ${ZC_BACKOFF_TECHO:?Define ZC_BACKOFF_TECHO en .env}
+      ZC_GATHER_TIMEOUT: ${ZC_GATHER_TIMEOUT:?Define ZC_GATHER_TIMEOUT en .env}
+      ZC_BREAKER_UMBRAL: ${ZC_BREAKER_UMBRAL:?Define ZC_BREAKER_UMBRAL en .env}
+      ZC_BREAKER_VENTANA: ${ZC_BREAKER_VENTANA:?Define ZC_BREAKER_VENTANA en .env}
+      ZC_BREAKER_MUESTRA_MINIMA: ${ZC_BREAKER_MUESTRA_MINIMA:?Define ZC_BREAKER_MUESTRA_MINIMA en .env}
+      ZC_BREAKER_REPOSO: ${ZC_BREAKER_REPOSO:?Define ZC_BREAKER_REPOSO en .env}
+      ZC_OTLP_ENDPOINT: ${ZC_OTLP_ENDPOINT:-}
+    healthcheck:
+      test: ["CMD", "python", "-m", "nucleo.sonda", "8003", "/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - zonas_net
+
+networks:
+  zonas_net:
+    driver: bridge
+
+volumes:
+  pg_data:
