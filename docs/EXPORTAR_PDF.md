@@ -1,6 +1,6 @@
 # Guía para Exportar Diagramas PNG y `docs/documento_tecnico.pdf`
 
-> **IMPORTANTE:** Exporta el PDF **final** únicamente cuando ya hayas reemplazado todos los campos `PENDIENTE` en `docs/documento_tecnico.md`, `docs/declaracion_herramientas.md`, `docs/ficha_entrega.md` y `evidencias/README.md`.
+> **IMPORTANTE:** Exporta el PDF **final** únicamente cuando ya hayas completado todos los campos por diligenciar en `docs/documento_tecnico.md`, `docs/declaracion_herramientas.md`, `docs/ficha_entrega.md` y `evidencias/README.md`.
 
 ## 1. Exportar diagramas Mermaid (`.mmd`) a PNG en `docs/img/`
 
