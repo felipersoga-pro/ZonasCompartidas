@@ -120,3 +120,109 @@ async def test_pg_ready_503_con_cadena_erronea(monkeypatch):
         async with AsyncClient(transport=ASGITransport(app=parqueadero_app), base_url="http://test") as client:
             assert (await client.get("/health/live")).status_code == 200
             assert (await client.get("/health/ready")).status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_pg_zona_horaria_aware_persiste_y_compara(monkeypatch):
+    """PostgreSQL: DateTime(timezone=True) retorna datetimes aware comparables sin TypeError naive/aware."""
+    from datetime import timezone
+    from reservas_service.modelos import Reserva
+
+    monkeypatch.setenv("ZC_DATABASE_URL", PG_URL)
+    tok_admin = _token(sub="admin-tz", rol="administrador", scopes="zonas:admin reservas:leer")
+    nombre_unico = f"ZonaTZ-{uuid.uuid4().hex[:8]}"
+    fecha_futura = (datetime.now(TZ_BOGOTA) + timedelta(days=12)).strftime("%Y-%m-%d")
+
+    async with r_main.lifespan(reservas_app):
+        async with AsyncClient(transport=ASGITransport(app=reservas_app), base_url="http://test") as client:
+            r_z = await client.post(
+                "/v1/zonas",
+                headers={"Authorization": f"Bearer {tok_admin}"},
+                json={"nombre": nombre_unico, "franjas": ["15:00 - 17:00"], "aforo": 10, "tarifa": 15000},
+            )
+            assert r_z.status_code == 201
+            zid = r_z.json()["id"]
+
+            tok_u = _token(sub=f"utz-{uuid.uuid4().hex[:6]}", scopes="reservas:escribir", apto=f"T{uuid.uuid4().hex[:4]}")
+            r_res = await client.post(
+                "/v1/reservas",
+                headers={"Authorization": f"Bearer {tok_u}"},
+                json={"zona_id": zid, "fecha": fecha_futura, "franja": "15:00 - 17:00", "invitados": 2},
+            )
+            assert r_res.status_code == 201
+            rid = r_res.json()["id"]
+
+        async with r_main.get_db().sesion() as session:
+            fila = await session.get(Reserva, rid)
+            assert fila is not None
+            assert fila.creada.tzinfo is not None
+            assert fila.expira_en is not None and fila.expira_en.tzinfo is not None
+            assert fila.expira_en > datetime.now(timezone.utc)
+            assert fila.expira_en > r_main.now_bogota()
+
+
+@pytest.mark.asyncio
+async def test_pg_concurrencia_dos_sesiones_misma_franja(monkeypatch):
+    """PostgreSQL: Dos sesiones ORM independientes insertando el mismo slot_key producen 1 éxito y 1 IntegrityError con rollback."""
+    from sqlalchemy.exc import IntegrityError
+    from reservas_service.modelos import Reserva, Zona
+
+    monkeypatch.setenv("ZC_DATABASE_URL", PG_URL)
+    nombre_unico = f"Conc2Ses-{uuid.uuid4().hex[:8]}"
+    fecha_futura = (datetime.now(TZ_BOGOTA) + timedelta(days=15)).strftime("%Y-%m-%d")
+
+    async with r_main.lifespan(reservas_app):
+        gestor = r_main.get_db()
+        async with gestor.sesion() as s_init:
+            z = Zona(
+                nombre=nombre_unico,
+                franjas='["11:00 - 13:00"]',
+                aforo=10,
+                tarifa=0,
+                deposito=0,
+                max_reservas_mes=4,
+                cancelacion_horas=24,
+                activa=True,
+                creada_en=r_main.now_bogota(),
+            )
+            s_init.add(z)
+            await s_init.commit()
+            await s_init.refresh(z)
+            zid = z.id
+
+        slot_comun = f"{zid}|{fecha_futura}|11:00 - 13:00"
+
+        async def intentar_insertar(usuario: str) -> str:
+            async with gestor.sesion() as sesion:
+                sesion.add(
+                    Reserva(
+                        zona_id=zid,
+                        zona_nombre=nombre_unico,
+                        residente_id=usuario,
+                        residente_nombre=usuario,
+                        apartamento_id="101",
+                        apartamento="101",
+                        fecha=fecha_futura,
+                        franja="11:00 - 13:00",
+                        invitados=2,
+                        monto_alquiler=0,
+                        monto_deposito=0,
+                        total=0,
+                        estado="confirmada",
+                        activa=True,
+                        slot_key=slot_comun,
+                        creada=r_main.now_bogota(),
+                    )
+                )
+                try:
+                    await sesion.commit()
+                    return "ok"
+                except IntegrityError:
+                    await sesion.rollback()
+                    return "duplicado"
+
+        resultados = await asyncio.gather(
+            intentar_insertar(f"s1-{uuid.uuid4().hex[:6]}"),
+            intentar_insertar(f"s2-{uuid.uuid4().hex[:6]}"),
+        )
+        assert sorted(resultados) == ["duplicado", "ok"]
