@@ -1,0 +1,45 @@
+erDiagram
+    VISITANTES {
+        int id PK
+        string placa UK "UNIQUE NOT NULL"
+        string nombre
+        string telefono
+        string torre
+        string apto
+        timestamptz creado_en "DateTime timezone=True"
+    }
+
+    INGRESOS_PARQUEADERO {
+        int id PK
+        string placa "UNIQUE PARTIAL WHERE salida IS NULL"
+        int visitante_id FK
+        string nombre
+        string torre
+        string apto
+        string portero_id
+        timestamptz entrada "DateTime timezone=True"
+        timestamptz salida "DateTime timezone=True NULL"
+        int valor
+        boolean cobrado
+        int horas_cobradas
+    }
+
+    PAGOS_PARQUEADERO {
+        int id PK
+        int ingreso_id FK "Index(ingreso_id)"
+        string placa
+        string portero_id
+        int monto
+        string estado
+        string referencia
+        timestamptz fecha "DateTime timezone=True"
+    }
+
+    CONFIG {
+        string clave PK
+        string valor
+        timestamptz actualizado_en "DateTime timezone=True"
+    }
+
+    VISITANTES ||--o{ INGRESOS_PARQUEADERO : "realiza"
+    INGRESOS_PARQUEADERO ||--o{ PAGOS_PARQUEADERO : "genera"

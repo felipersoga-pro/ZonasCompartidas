@@ -1,0 +1,49 @@
+erDiagram
+    ZONAS {
+        int id PK
+        string nombre UK "UNIQUE NOT NULL"
+        text franjas "JSON de franjas"
+        int aforo
+        int tarifa
+        int deposito
+        int max_reservas_mes
+        int cancelacion_horas
+        boolean activa
+        timestamptz creada_en "DateTime timezone=True"
+    }
+
+    RESERVAS {
+        int id PK
+        int zona_id FK "Index(zona_id, fecha)"
+        string zona_nombre
+        string residente_id "Index(residente_id, fecha)"
+        string residente_nombre
+        string apartamento_id
+        string apartamento "Desde claim apto del JWT"
+        string fecha "YYYY-MM-DD America/Bogota"
+        string franja
+        int invitados
+        int monto_alquiler
+        int monto_deposito
+        int total
+        string estado "CHECK IN pendiente_pago,confirmada,cancelada,expirada"
+        boolean activa
+        string slot_key UK "UNIQUE garantiza franja unica"
+        timestamptz creada "DateTime timezone=True"
+        timestamptz expira_en "DateTime timezone=True"
+        timestamptz cancelada_en "DateTime timezone=True"
+    }
+
+    PAGOS {
+        int id PK
+        int reserva_id FK "Index(reserva_id)"
+        string zona_nombre
+        string user_id
+        int monto
+        string estado
+        string referencia
+        timestamptz fecha "DateTime timezone=True"
+    }
+
+    ZONAS ||--o{ RESERVAS : "tiene"
+    RESERVAS ||--o{ PAGOS : "registra"

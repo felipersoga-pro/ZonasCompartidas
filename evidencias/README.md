@@ -1,66 +1,23 @@
-# Instrucciones de Ejecución y Registro de Evidencias
+# Evidencias Requeridas — Parcial Final ZonasCompartidas
 
-Dado que el daemon de Docker Desktop no se encontraba en ejecución durante el entorno de compilación, en este archivo se detallan los comandos exactos y reproducibles para ejecutar el sistema completo, verificar la resiliencia y capturar las evidencias reales del sistema.
+> **Regla obligatoria:** Todas las capturas de pantalla deben incluir **fecha y hora visible** (reloj del sistema o marca temporal del panel/terminal) y **nunca exponer secretos reales** (oculta o recorta contraseñas, cadenas `ZC_DATABASE_URL` y claves privadas).
 
-## 1. Ejecución de Pruebas Unitarias y de Integración (Sin Docker)
-Ejecutar la suite completa de 17 pruebas automatizadas:
-```bash
-python -m pytest -q
-```
-Resultado verificado:
-```text
-.................
-17 passed in 1.49s
-```
+## Lista de evidencias exigidas
 
-## 2. Puesta en Marcha con Docker Compose
-```bash
-# 1. Configurar variables de entorno desde el ejemplo
-cp .env.example .env
+| # | Evidencia exigida | Archivo sugerido | Requisitos clave | Estado |
+| :---: | :--- | :--- | :--- | :--- |
+| 1 | Servicios activos en Render (`reservas-service`, `parqueadero-service`, `bff-porteria`) | `01_render_servicios_activos.png` | Estado *Live* en los 3 servicios, URL HTTPS y **fecha visible**. | PENDIENTE |
+| 2 | Bases de Neon con sus tablas y roles separados | `02_neon_bases_y_tablas.png` | Mostrar `zonas_reservas` (`zonas`, `reservas`, `pagos`) y `zonas_parqueadero` (`visitantes`, `ingresos_parqueadero`, `pagos_parqueadero`, `config`), sin exponer contraseñas, con **fecha visible**. | PENDIENTE |
+| 3 | Logs JSON en Render con `trace_id` correlacionado | `03_render_logs_trace_id.png` | Mismo `trace_id` apareciendo en `bff-porteria` y al menos un servicio core, con placas/teléfonos enmascarados y **fecha visible**. | PENDIENTE |
+| 4 | Experimento de caos — Antes (normal) | `04_caos_antes.png` | Respuesta `200 OK` de `/v1/panel` con `degradado: false` y **fecha visible**. | PENDIENTE |
+| 5 | Experimento de caos — Durante (parqueadero caído y reservas caído) | `05_caos_durante_degradado.png` | Respuesta `200 OK` con `X-Degradado: parqueadero` y `parqueadero: null` (y/o `503` con reservas suspendido), con **fecha visible**. | PENDIENTE |
+| 6 | Experimento de caos — Después (recuperado) | `06_caos_despues_recuperado.png` | Respuesta `200 OK` con `degradado: false` tras reactivar el servicio y **fecha visible**. | PENDIENTE |
+| 7 | Ejecución de `pytest` en SQLite y en PostgreSQL | `07_pytest_sqlite_y_postgres.png` | Terminal ejecutando `python -m pytest -q` (SQLite) y con `ZC_TEST_DATABASE_URL` (PostgreSQL, 0 skipped) con **fecha visible**. | PENDIENTE |
+| 8 | GitHub Actions en verde | `08_github_actions_verde.png` | Workflow `CI ZonasCompartidas` exitoso en ambas pasadas (SQLite y PostgreSQL 17) con **fecha visible**. | PENDIENTE |
+| 9 | Plan B local (`docker compose`) funcionando | `09_docker_compose_local.png` | `docker compose ps` mostrando `postgres` y los 3 servicios *healthy* con **fecha visible**. | PENDIENTE |
+| 10 | Reporte automático de pruebas de aceptación | `aceptacion_<fecha-hora>.txt` | Generado por `python tools/prueba_aceptacion.py --bff ... --reservas ... --parqueadero ...`. | PENDIENTE |
+| 11 | Reporte automático de medición SLI/SLO | `sli_<fecha>.txt` | Generado por `python tools/medir_sli.py --bff ... --token ... --frio`. | PENDIENTE |
 
-# 2. Levantar la infraestructura completa en modo detached
-docker compose up -d --build
+---
 
-# 3. Comprobar el estado y réplicas de los contenedores
-docker compose ps
-```
-
-Salida esperada de `docker compose ps`:
-- `edge-router`: Up, puertos 80, 8080.
-- `jaeger`: Up, red interna zonas_net.
-- `reservas-service-1`: Up (healthy), réplica 1.
-- `reservas-service-2`: Up (healthy), réplica 2.
-- `parqueadero-service-1`: Up (healthy), red interna.
-- `bff-porteria-1`: Up (healthy), red interna.
-
-## 3. Pruebas por el Edge Router con Cabecera Host
-```bash
-# 1. Generar token de prueba
-TOKEN=$(python scripts/emitir_token.py --sub portero1 --rol portero --scopes "panel:leer reservas:leer parqueadero:operar")
-
-# 2. Consultar panel compuesto vía BFF (Host: api.zonas.local)
-curl -i -H "Host: api.zonas.local" -H "Authorization: Bearer $TOKEN" http://localhost/v1/panel
-
-# 3. Consultar reservas confirmadas del día
-curl -i -H "Host: api.zonas.local" -H "Authorization: Bearer $TOKEN" http://localhost/api/reservas/hoy
-
-# 4. Probar rateLimit de Traefik (average 5, burst 10) lanzando ráfaga
-for i in {1..15}; do curl -s -o /dev/null -w "%{http_code}\n" -H "Host: api.zonas.local" -H "Authorization: Bearer $TOKEN" http://localhost/v1/panel; done
-# A partir de la petición 11 devolverá código 429 Too Many Requests.
-```
-
-## 4. Experimento de Caos y Resiliencia (Inyección de Falla)
-```bash
-# Simular caída del servicio opcional (parqueadero)
-docker compose stop parqueadero-service
-
-# Consultar el panel BFF
-curl -i -H "Host: api.zonas.local" -H "Authorization: Bearer $TOKEN" http://localhost/v1/panel
-# Cabeceras y payload esperado:
-# HTTP/1.1 200 OK
-# X-Degradado: parqueadero
-# {"degradado": true, "reservas_hoy": [...], "parqueadero": null}
-
-# Restaurar servicio
-docker compose start parqueadero-service
-```
+*Nota: Reemplaza cada `PENDIENTE` por la fecha real de captura y verifica que los archivos existan en `evidencias/` antes de ejecutar `python tools/verificar_entrega.py`.*

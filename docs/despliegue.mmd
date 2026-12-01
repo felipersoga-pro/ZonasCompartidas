@@ -1,0 +1,35 @@
+flowchart TB
+    subgraph Dev["Desarrollo y CI/CD"]
+        GH["GitHub Repositorio"]
+        GHA["GitHub Actions CI\n(Python 3.13: SQLite + Postgres 17)"]
+        CLI["Herramientas Locales (tools/)\nemitir_token, calentar,\nprueba_aceptacion, medir_sli"]
+    end
+
+    subgraph Render["Render (Plan Free - Región Virginia - HTTPS Gestionado)"]
+        BFF["bff-porteria\nWeb Service /health/live"]
+        RES["reservas-service\nWeb Service /health/ready"]
+        PAR["parqueadero-service\nWeb Service /health/ready"]
+        LOGS["Panel de Logs Render\n(stdout JSON con trace_id y span_id)"]
+    end
+
+    subgraph Neon["Neon (PostgreSQL Gestionado - TLS)"]
+        DBR[("zonas_reservas\nrol: reservas_user")]
+        DBP[("zonas_parqueadero\nrol: parqueadero_user")]
+    end
+
+    Cliente["Cliente / Portería"]
+
+    GH -->|Push / PR| GHA
+    GH -->|Auto-deploy Blueprint render.yaml| Render
+    CLI -->|Pruebas HTTPS con JWT RS256| BFF
+    Cliente -->|HTTPS /v1/panel| BFF
+
+    BFF -->|HTTPS + traceparent + Bearer| RES
+    BFF -->|HTTPS + traceparent + Bearer| PAR
+
+    RES -->|asyncpg ssl=True| DBR
+    PAR -->|asyncpg ssl=True| DBP
+
+    BFF -.->|Logs JSON| LOGS
+    RES -.->|Logs JSON| LOGS
+    PAR -.->|Logs JSON| LOGS
