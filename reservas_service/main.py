@@ -22,7 +22,7 @@ from nucleo.seguridad import (
     configurar_seguridad,
     requerir_scopes,
 )
-from nucleo.telemetria import inicializar_telemetria, instrumentar_fastapi
+from nucleo.telemetria import inicializar_telemetria, instrumentar_fastapi, span_activo_peticion
 from .config import ReservasConfig
 from .db_setup import inicializar_y_sembrar_reservas
 from .modelos import BaseReservas, Pago, Reserva, Zona
@@ -187,12 +187,13 @@ async def manejar_error_db(request: Request, exc: Exception):
 
 @app.middleware("http")
 async def agregar_cabecera_instancia(request: Request, call_next):
-    t0 = time.perf_counter()
-    response: Response = await call_next(request)
-    dur_ms = (time.perf_counter() - t0) * 1000.0
-    response.headers["X-Instancia"] = HOSTNAME
-    logger.info(f"{request.method} {request.url.path} -> {response.status_code} ({dur_ms:.1f} ms)")
-    return response
+    with span_activo_peticion(request, "reservas_service"):
+        t0 = time.perf_counter()
+        response: Response = await call_next(request)
+        dur_ms = (time.perf_counter() - t0) * 1000.0
+        response.headers["X-Instancia"] = HOSTNAME
+        logger.info(f"{request.method} {request.url.path} -> {response.status_code} ({dur_ms:.1f} ms)")
+        return response
 
 
 # ==================== RUTAS DE ZONAS (/v1/zonas) ====================

@@ -1,11 +1,20 @@
 """Fixtures compartidas de pytest con par RSA efímero (RS256) y tmp_path."""
 import pytest
 from nucleo.seguridad import TokenConfig, configurar_seguridad
+from nucleo.telemetria import resetear_telemetria_para_pruebas
 from tools.emitir_token import generar_par_rsa, publica_en_una_linea
 
 # Par RSA efímero generado en memoria únicamente para la corrida de pruebas (sin archivos ni secretos fijos)
 RSA_PRIVADA_TEST, RSA_PUBLICA_TEST = generar_par_rsa()
 RSA_PUBLICA_UNA_LINEA = publica_en_una_linea(RSA_PUBLICA_TEST)
+
+
+@pytest.fixture(autouse=True)
+def reset_otel_global():
+    """Restablece el estado global de OpenTelemetry entre pruebas para ejecución hermética."""
+    resetear_telemetria_para_pruebas()
+    yield
+    resetear_telemetria_para_pruebas()
 
 
 @pytest.fixture(autouse=True)

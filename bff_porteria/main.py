@@ -22,7 +22,12 @@ from nucleo.seguridad import (
     configurar_seguridad,
     requerir_scopes,
 )
-from nucleo.telemetria import inicializar_telemetria, instrumentar_fastapi, instrumentar_httpx
+from nucleo.telemetria import (
+    inicializar_telemetria,
+    instrumentar_fastapi,
+    instrumentar_httpx,
+    span_activo_peticion,
+)
 from .config import BFFConfig
 
 logger = configurar_logger("bff_porteria")
@@ -152,11 +157,12 @@ app.include_router(salud_router)
 
 @app.middleware("http")
 async def registrar_peticion_json(request: Request, call_next):
-    t0 = time.perf_counter()
-    response: Response = await call_next(request)
-    dur_ms = (time.perf_counter() - t0) * 1000.0
-    logger.info(f"{request.method} {request.url.path} -> {response.status_code} ({dur_ms:.1f} ms)")
-    return response
+    with span_activo_peticion(request, "bff_porteria"):
+        t0 = time.perf_counter()
+        response: Response = await call_next(request)
+        dur_ms = (time.perf_counter() - t0) * 1000.0
+        logger.info(f"{request.method} {request.url.path} -> {response.status_code} ({dur_ms:.1f} ms)")
+        return response
 
 
 async def consultar_reservas_hoy(auth_header: str) -> Any:

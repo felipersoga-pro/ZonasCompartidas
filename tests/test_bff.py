@@ -168,13 +168,10 @@ async def test_fase3_timeouts_breaker_desde_variables_y_trace_id_en_logs(monkeyp
     assert br.muestra_minima == 3
     assert br.tiempo_reposo == 25.0
 
-    # Verificar propagación traceparent y trace_id en logs JSON del BFF
+    # Verificar propagación traceparent y trace_id en logs JSON del BFF dentro del span activo
+    import re
     provider = inicializar_telemetria("bff_porteria_test", otlp_endpoint="")
     tracer = provider.get_tracer("test_bff")
-    with tracer.start_as_current_span("span_panel"):
-        cabeceras = bff_module._cabeceras_downstream("Bearer tok")
-        assert "traceparent" in cabeceras
-        assert cabeceras["Authorization"] == "Bearer tok"
 
     buf = io.StringIO()
     handler = logging.StreamHandler(buf)
@@ -190,14 +187,81 @@ async def test_fase3_timeouts_breaker_desde_variables_y_trace_id_en_logs(monkeyp
         monkeypatch.setattr(bff_module, "consultar_reservas_hoy", mock_reservas)
         monkeypatch.setattr(bff_module, "consultar_parqueadero_activos", mock_parqueadero)
 
+        with tracer.start_as_current_span("span_panel") as span_padre:
+            esperado_trace_id = format(span_padre.get_span_context().trace_id, "032x")
+            cabeceras = bff_module._cabeceras_downstream("Bearer tok")
+            assert "traceparent" in cabeceras
+            assert esperado_trace_id in cabeceras["traceparent"]
+            assert cabeceras["Authorization"] == "Bearer tok"
+
+            async with AsyncClient(transport=ASGITransport(app=bff_app), base_url="http://test") as client:
+                resp = await client.get("/v1/panel", headers={"Authorization": f"Bearer {token_portero()}"})
+                assert resp.status_code == 200
+
+        lineas = [json.loads(l) for l in buf.getvalue().strip().splitlines() if l.startswith("{")]
+        logs_panel = [l for l in lineas if "GET /v1/panel -> 200" in l.get("message", "")]
+        assert len(logs_panel) >= 1
+        assert logs_panel[0]["trace_id"] == esperado_trace_id
+        assert re.fullmatch(r"[0-9a-f]{32}", logs_panel[0]["trace_id"])
+    finally:
+        bff_module.logger.removeHandler(handler)
+
+
+@pytest.mark.asyncio
+async def test_fase3_sin_span_previo_log_tiene_trace_id_y_propaga_traceparent_a_core(monkeypatch):
+    """Sin span previo, el BFF abre span propio: log lleva trace_id (32 hex) y ese mismo llega en traceparent al core."""
+    import io
+    import json
+    import logging
+    import re
+    from nucleo.logging_conf import JsonLogFormatter
+
+    cabeceras_recibidas = {}
+
+    def _mock_core(request: httpx.Request) -> httpx.Response:
+        cabeceras_recibidas[request.url.path] = dict(request.headers)
+        if request.url.path == "/v1/reservas/hoy":
+            return httpx.Response(200, json=[{"id": 1, "estado": "confirmada"}])
+        if request.url.path == "/v1/parqueadero/activos":
+            return httpx.Response(200, json={"capacidad": 20, "ocupados": 2, "disponibles": 18})
+        return httpx.Response(404)
+
+    transport_mock = httpx.MockTransport(_mock_core)
+    cliente_res = httpx.AsyncClient(transport=transport_mock)
+    cliente_par = httpx.AsyncClient(transport=transport_mock)
+
+    bff_module.cfg = None
+    bff_module.breaker_reservas = None
+    bff_module.breaker_parqueadero = None
+    monkeypatch.setattr(bff_module, "reservas_client", cliente_res)
+    monkeypatch.setattr(bff_module, "parqueadero_client", cliente_par)
+
+    buf = io.StringIO()
+    handler = logging.StreamHandler(buf)
+    handler.setFormatter(JsonLogFormatter())
+    bff_module.logger.addHandler(handler)
+    try:
         async with AsyncClient(transport=ASGITransport(app=bff_app), base_url="http://test") as client:
             resp = await client.get("/v1/panel", headers={"Authorization": f"Bearer {token_portero()}"})
             assert resp.status_code == 200
 
         lineas = [json.loads(l) for l in buf.getvalue().strip().splitlines() if l.startswith("{")]
-        assert any(l.get("trace_id") is not None and len(l["trace_id"]) == 32 for l in lineas)
+        logs_panel = [l for l in lineas if "GET /v1/panel -> 200" in l.get("message", "")]
+        assert len(logs_panel) == 1
+        trace_id_log = logs_panel[0]["trace_id"]
+        assert isinstance(trace_id_log, str) and re.fullmatch(r"[0-9a-f]{32}", trace_id_log)
+
+        for ruta in ("/v1/reservas/hoy", "/v1/parqueadero/activos"):
+            tp = cabeceras_recibidas[ruta].get("traceparent", "")
+            partes = tp.split("-")
+            assert len(partes) == 4, f"traceparent inválido hacia {ruta}: {tp!r}"
+            assert partes[1] == trace_id_log
     finally:
         bff_module.logger.removeHandler(handler)
+        await cliente_res.aclose()
+        await cliente_par.aclose()
+        bff_module.reservas_client = None
+        bff_module.parqueadero_client = None
 
 
 # ==================== 1: Timeout en Gather del BFF (1.8s) ====================

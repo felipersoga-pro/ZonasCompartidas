@@ -376,8 +376,13 @@ def test_5_spans_no_contienen_placa():
 
     assert logging.getLogger("uvicorn.access").disabled is True
 
-    # Fase 3: con OTLP vacío no se agrega ConsoleSpanExporter
+    # Fase 3/7: con OTLP vacío no se agrega ConsoleSpanExporter y la inicialización es idempotente
+    from nucleo.telemetria import resetear_telemetria_para_pruebas
+
+    resetear_telemetria_para_pruebas()
     provider_vacio = inicializar_telemetria("test_otlp_vacio", otlp_endpoint="")
+    provider_reutilizado = inicializar_telemetria("test_otlp_vacio", otlp_endpoint="")
+    assert provider_reutilizado is provider_vacio
     procesadores = provider_vacio._active_span_processor._span_processors
     assert len(procesadores) == 1  # únicamente PiiSanitizerSpanProcessor
 
