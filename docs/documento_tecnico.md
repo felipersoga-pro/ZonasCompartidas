@@ -4,7 +4,7 @@
 **Asignatura:** Fundamentos de Arquitectura de Software — Politécnico Internacional  
 **Evaluación:** Parcial Final (Despliegue en la Nube)  
 **Estudiante / Autor:** Andrés Felipe Rivera Sogamoso  
-**Fecha de entrega:** PENDIENTE  
+**Fecha de entrega:** 6 de diciembre de 2026  
 
 ---
 
@@ -14,11 +14,11 @@ ZonasCompartidas es un sistema distribuido de microservicios orientado a conjunt
 
 Respecto a la entrega anterior, la arquitectura evolucionó hacia un despliegue productivo en la nube usando **Render** (servicios web con HTTPS gestionado) y **Neon** (PostgreSQL 17 gestionado con una base y rol exclusivo por servicio core), migrando la persistencia a **SQLAlchemy 2 async + asyncpg** y la autenticación a **JWT RS256** (solo clave pública o JWKS en los microservicios, sin secretos simétricos compartidos).
 
-- **URL pública del BFF (`/v1/panel`):** PENDIENTE
-- **URL pública de `reservas-service`:** PENDIENTE
-- **URL pública de `parqueadero-service`:** PENDIENTE
-- **Repositorio en GitHub:** PENDIENTE
-- **Etiqueta de entrega:** `entrega-final` (PENDIENTE de crear tras completar evidencias)
+- **URL pública del BFF (`/v1/panel`):** https://bff-porteria.onrender.com
+- **URL pública de `reservas-service`:** https://reservas-service-qak0.onrender.com
+- **URL pública de `parqueadero-service`:** https://parqueadero-service.onrender.com
+- **Repositorio en GitHub:** https://github.com/felipersoga-pro/ZonasCompartidas
+- **Etiqueta de entrega:** `entrega-final`
 
 ---
 
@@ -171,10 +171,18 @@ Como el BFF consulta `reservas-service` y `parqueadero-service` en paralelo con 
 
 | Fase del experimento | Servicio intervenido | Código HTTP esperado | Código HTTP observado | Cabecera / Cuerpo observado | Fecha y hora |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Antes (operación normal) | Ninguno | 200 (`degradado=false`) | PENDIENTE | PENDIENTE | PENDIENTE |
-| Durante (caída opcional) | `parqueadero-service` | 200 (`X-Degradado: parqueadero`, `parqueadero=null`) | PENDIENTE | PENDIENTE | PENDIENTE |
-| Después (recuperación) | `parqueadero-service` | 200 (`degradado=false`) | PENDIENTE | PENDIENTE | PENDIENTE |
-| Caída crítica | `reservas-service` | 503 Service Unavailable | PENDIENTE | PENDIENTE | PENDIENTE |
+| Antes (operación normal) | Ninguno | 200 (`degradado=false`) | 200 en 6 de 6 llamadas | `"degradado":false`; latencia 0,30 a 0,52 s | 5/12/2026, 09:22:26 a 09:22:30 (`12_caos_antes.png`) |
+| Durante (caída opcional) | `parqueadero-service` | 200 (`X-Degradado: parqueadero`, `parqueadero=null`) | 200 en 6 de 6 llamadas | `x-degradado: parqueadero` y `"degradado":true`; latencia 0,31 a 0,42 s; `/health/breakers`: `parqueadero_service: OPEN`, `reservas_service: CLOSED` | Suspendido a las 14:26; llamadas el 5/12/2026 14:32:52 a 14:32:54; breaker a las 14:33:42 (`13_`, `14_` y `15_`) |
+| Después (recuperación) | `parqueadero-service` | 200 (`degradado=false`) | 200 en 6 de 6 llamadas | `"degradado":false`; latencia 0,31 a 0,58 s; ambos breakers en `CLOSED` | 5/12/2026, 14:41:15 a 14:41:17 (`16_caos_reanudado.png`) |
+| Caída crítica | `reservas-service` | 503 Service Unavailable | 503 en 6 de 6 llamadas | Sin datos de reservas ni datos inventados; respuesta inmediata (0,30 a 0,59 s) | Suspendido a las 14:51; llamadas el 5/12/2026 14:52:11 a 14:52:14 (`17a_` y `17_`) |
+| Restablecimiento total | `reservas-service` | 200 (`degradado=false`) | 200 en 6 de 6 llamadas | `"degradado":false`; latencia 0,30 a 0,51 s tras `calentar.py` | 5/12/2026, 14:53:53 a 14:53:56 (`17b_caos_restablecido.png`) |
+
+**Resultados del experimento (5 de diciembre de 2026):**
+- **Hipótesis confirmada:** con `parqueadero-service` (fuente opcional) caído, el BFF siguió respondiendo 200 con degradación declarada en la cabecera `X-Degradado` y en el campo `degradado`, sin inventar datos. Con `reservas-service` (fuente crítica) caído respondió 503.
+- **Breaker:** tras las fallas repetidas, `/health/breakers` mostró el breaker de `parqueadero_service` en `OPEN`, mientras el de reservas seguía en `CLOSED`. Tras la recuperación ambos quedaron en `CLOSED`.
+- **Latencias:** durante las fallas, las respuestas del BFF tardaron entre 0,30 y 0,59 s, es decir, que fallar rápido evita bloquear al cliente.
+- **Recuperación:** una vez reanudado `reservas-service`, el panel volvió a responder con normalidad a las 14:53:53, menos de dos minutos después de la última respuesta 503 (14:52:14).
+- **Radio de impacto:** una falla en `parqueadero-service` solo afecta el campo de parqueadero del panel. Una falla en `reservas-service` deja sin panel a la portería, y esa es la dependencia crítica declarada.
 
 ---
 
@@ -215,6 +223,7 @@ Como el BFF consulta `reservas-service` y `parqueadero-service` en paralelo con 
 - Cada línea JSON incluye `timestamp`, `level`, `logger`, `message`, `trace_id` (32 caracteres hex) y `span_id` (16 caracteres hex) tomados del span activo de OpenTelemetry.
 - El BFF inyecta la cabecera W3C `traceparent` en cada llamada a `reservas-service` y `parqueadero-service` (`propagate.inject` + `HTTPXClientInstrumentor`), de modo que al buscar un `trace_id` en los logs de Render se reconstruye el recorrido completo `bff_porteria -> reservas_service / parqueadero_service`.
 - El exportador OTLP es opcional: cuando `ZC_OTLP_ENDPOINT` está vacío no se configura ningún exportador ni `ConsoleSpanExporter`, evitando ruido en consola y consumo innecesario en el plan gratuito.
+- **Evidencia real (4 de diciembre de 2026):** en `10_logs_bff_trace_id.png` y `11_logs_reservas_mismo_trace_id.png` aparece el mismo `trace_id` `11edc2e4e8b8836bc00a848be2f96c27` en `bff-porteria` (`GET /v1/panel -> 200`, 210,7 ms) y en `reservas-service` (`GET /v1/reservas/hoy -> 200`, 26,4 ms). Con ese mismo `trace_id` el BFF registró en JSON las transiciones del breaker de `reservas_service` de `OPEN` a `HALF_OPEN` y de `HALF_OPEN` a `CLOSED` (17:54:39 y 17:54:40, hora de Colombia).
 
 ### 7.2 Privacidad de datos (Ley 1581) y cardinalidad
 - `enmascarar_pii()` transforma placas (`ABC123` / `XYZ-987` -> `ABC***` / `XYZ***`) y teléfonos (`3001234567` -> `***-***-67`) antes de escribir cualquier log JSON.
@@ -225,9 +234,10 @@ Como el BFF consulta `reservas-service` y `parqueadero-service` en paralelo con 
 
 | Dimensión RED | Indicador (SLI) | Objetivo (SLO) | Medido | Fecha de medición | Fuente |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Rate (Tasa)** | Llamadas procesadas por `tools/medir_sli.py` sobre `/v1/panel` | 50 llamadas consecutivas en caliente procesadas sin errores de saturación | PENDIENTE | PENDIENTE | `evidencias/sli_<fecha>.txt` |
-| **Errors (Errores)** | Porcentaje de respuestas sin 5xx sobre el total de peticiones | Mayor o igual a 99,0 % sin 5xx en servicios calientes | PENDIENTE | PENDIENTE | `evidencias/sli_<fecha>.txt` |
-| **Duration (Duración)** | Latencia p95 en `/v1/panel` (servicios calientes) | p95 menor o igual a 2.000 ms en caliente (llamada en frío registrada aparte) | PENDIENTE | PENDIENTE | `evidencias/sli_<fecha>.txt` |
+| **Rate (Tasa)** | Llamadas procesadas por `tools/medir_sli.py` sobre `/v1/panel` | 50 llamadas consecutivas en caliente procesadas sin errores de saturación | 50 llamadas procesadas, todas con respuesta 200 | 4/12/2026, 16:58 | `evidencias/sli_20261204.txt` |
+| **Errors (Errores)** | Porcentaje de respuestas sin 5xx sobre el total de peticiones | Mayor o igual a 99,0 % sin 5xx en servicios calientes | 100,00 % sin 5xx (0 errores 5xx o de red en 50 llamadas) | 4/12/2026, 16:58 | `evidencias/sli_20261204.txt` |
+| **Duration (Duración)** | Latencia p95 en `/v1/panel` (servicios calientes) | p95 menor o igual a 2.000 ms en caliente (llamada en frío registrada aparte) | p50 174,9 ms, p95 275,8 ms y p99 516,2 ms: cumple el objetivo | 4/12/2026, 16:58 | `evidencias/sli_20261204.txt` |
+| **Duration (frío)** | Primera llamada tras más de 15 minutos sin tráfico (el servicio gratuito está dormido) | Respuesta dentro del timeout combinado (60 s de lectura por intento) y de las tres búsquedas del arranque en frío | 22,5 s en el primer acceso al BFF dormido (5/12/2026, 14:27:40); esa respuesta fue 401 por un token no válido, por lo que mide solo el despertar del BFF | 5/12/2026, 14:27 | Terminal (`curl` con `time_total`) |
 
 ---
 
@@ -256,12 +266,41 @@ Como el BFF consulta `reservas-service` y `parqueadero-service` en paralelo con 
 ## 9. Límites, costos y plan de migración
 
 ### 9.1 Límites del plan gratuito y riesgos operativos
-- **Render Free (Web Services):** suspensión automática por inactividad (~15 min) con arranques en frío de 30 a 50 s, recursos compartidos de CPU/RAM (512 MB), límite mensual de horas de instancia gratuita y disco efímero.
-- **Neon Free (PostgreSQL):** cuota mensual limitada de horas de cómputo (compute hours), almacenamiento acotado (0,5 GB aprox. sujeto a vigencia del plan), auto-suspensión del cómputo tras inactividad y límite de conexiones concurrentes.
-- **Riesgos principales:** latencia elevada en la primera petición tras inactividad (mitigada parcialmente con `ZC_TIMEOUT_LECTURA_MS=60000` y `tools/calentar.py`), agotamiento de cuota mensual si existe tráfico continuo y ausencia de réplicas múltiples en el plan gratuito.
+Fuentes oficiales consultadas el **5 de diciembre de 2026**: render.com/pricing, render.com/docs/free, neon.com/pricing y neon.com/docs/introduction/plans.
+
+- **Render (servicios web Free, espacio de trabajo Hobby):**
+  - Cada espacio de trabajo recibe **750 horas de instancia gratuitas por mes**, compartidas por los tres servicios mientras estén activos. Los servicios dormidos no consumen horas. Si se agotan, Render suspende todos los servicios gratuitos hasta el mes siguiente.
+  - Los servicios se **duermen tras unos 15 minutos sin tráfico** y la primera petición tarda de decenas de segundos (Render advierte de demoras de 50 segundos o más); en las pruebas de este proyecto el primer acceso en frío tardó alrededor de 22 s.
+  - Disco efímero (se pierde en cada despliegue), 512 MB de RAM, Render puede reiniciar un servicio gratuito en cualquier momento y no admiten más de una instancia.
+  - Hobby incluye 5 GB de ancho de banda al mes, 500 minutos de compilación y 7 días de retención de logs.
+- **Neon (plan Free):**
+  - 100 horas de cómputo (CU-hours) por proyecto al mes, 1 GB de almacenamiento por proyecto (hasta 20 GB entre todos los proyectos) y 5 GB de transferencia de salida por proyecto.
+  - El cómputo se **suspende tras 5 minutos de inactividad** (no se puede desactivar en Free) y la primera conexión debe reactivarlo. Al superar un límite mensual, el cómputo se suspende hasta el mes siguiente.
+- **Riesgos principales:**
+  - Latencia elevada en la primera petición tras inactividad, mitigada con `ZC_TIMEOUT_LECTURA_MS=60000` y `tools/calentar.py`.
+  - Agotamiento de las 750 horas si los tres servicios se mantienen despiertos de forma continua (3 servicios × 24 h agotan la cuota en unos 10 días), por lo que no se usan pings de mantenimiento.
+  - Ausencia de réplicas en el plan gratuito.
 
 ### 9.2 Costos de referencia
-- **Precio mensual de Render (Starter / Standard) y Neon (Launch / Scale):** PENDIENTE consultar y citar fecha (revisar páginas oficiales de precios de Render y Neon antes de la entrega final).
+Cifras oficiales en dólares estadounidenses, consultadas el **5 de diciembre de 2026**.
+
+| Proveedor | Concepto | Precio |
+| :--- | :--- | :--- |
+| Render | Espacio de trabajo Hobby | US$ 0 al mes + cómputo |
+| Render | Espacio de trabajo Pro | US$ 25 al mes + cómputo |
+| Render | Servicio web Free (512 MB) | US$ 0 al mes |
+| Render | Servicio web de 0,5 CPU y 512 MB | US$ 7 al mes por servicio |
+| Render | Servicio web de 1 CPU y 2 GB | US$ 25 al mes por servicio |
+| Render | Ancho de banda adicional (Hobby, sobre 5 GB) | US$ 0,15 por GB |
+| Neon | Plan Free | US$ 0 (100 CU-horas y 1 GB por proyecto) |
+| Neon | Cómputo, plan Launch | US$ 0,106 por CU-hora |
+| Neon | Cómputo, plan Scale | US$ 0,222 por CU-hora |
+| Neon | Almacenamiento (Launch y Scale) | US$ 0,35 por GB-mes |
+
+**Estimaciones propias a partir de esos precios unitarios:**
+- **Render:** tres servicios siempre activos en el plan de 0,5 CPU suman 3 × 7 = **US$ 21 al mes**. Con el espacio de trabajo Pro serían US$ 46 al mes.
+- **Neon:** una base con 0,25 CU activa las 24 horas consume 180 CU-horas (≈ US$ 19 al mes en Launch). Dos bases siempre encendidas suman alrededor de **US$ 38 al mes**, y bastante menos si se aprovecha la suspensión por inactividad.
+- **Total orientativo:** entre US$ 21 y US$ 85 al mes según el nivel de disponibilidad elegido.
 
 ### 9.3 Plan de migración a producción formal
 1. **Fase A (Continuidad sin cold starts):** migrar los 3 Web Services de Render de plan Free a plan pago siempre activo y habilitar mínimo 2 réplicas para `bff-porteria` y `reservas-service`.
@@ -272,4 +311,37 @@ Como el BFF consulta `reservas-service` y `parqueadero-service` en paralelo con 
 
 ## 10. Declaración de uso de herramientas
 
-La declaración detallada de autoría, uso de herramientas de Inteligencia Artificial, alcance de contribución propia y firma del estudiante se encuentra formalizada en el documento independiente `docs/declaracion_herramientas.md` (con campos `PENDIENTE` para diligenciamiento y firma manual del estudiante).
+La declaración detallada de autoría, uso de herramientas de Inteligencia Artificial, alcance de contribución propia y firma del estudiante se encuentra formalizada en el documento independiente `docs/declaracion_herramientas.md` (diligenciado y firmado por el estudiante).
+
+---
+
+## Anexo A. Índice de evidencias
+Todos los archivos están en la carpeta `evidencias/`. Las horas son de Colombia (GMT-5).
+
+| N.º | Archivo | Qué demuestra | Fecha y hora visibles |
+| :---: | :--- | :--- | :--- |
+| 1 | `01_render_servicios_activos.png` | Los tres servicios en estado *Deployed*, Python 3, región Virginia | 4/12/2026, 17:45 |
+| 2 | `02_https_incognito.png` | `https://bff-porteria.onrender.com/health/live` responde `{"status":"live"}` desde una ventana de incógnito | 4/12/2026, 17:51 |
+| 3 | `03_panel_401_200.png` | `/v1/panel` sin token da 401 y con token da 200 | 4/12/2026, 17:54 |
+| 4 | `04_neon_reservas_tablas.png` | Base de reservas con `zonas`, `reservas` y `pagos`, con sus índices únicos | PENDIENTE (repetir con el reloj visible) |
+| 5 | `05_neon_reservas_datos.png` | Consulta de la tabla `reservas` con una fila | 4/12/2026, 17:57 |
+| 6 | `06_neon_parqueadero_tablas.png` | Base de parqueadero con `config`, `ingresos_parqueadero`, `pagos_parqueadero` y `visitantes`, sin tablas de reservas | 4/12/2026, 17:59 |
+| 7 | `07_persistencia_antes.png` | Lectura de la fila de `reservas` antes de la verificación final | 4/12/2026, 22:31 |
+| 8 | `08_render_reinicio.png` | Despliegue manual de `reservas-service` (*Deploy succeeded*, 59,8 s, commit `61a803f`) iniciado a las 18:02:08 | 4/12/2026, 22:38 |
+| 9 | `09_persistencia_despues.png` | La misma fila de `reservas` sigue en la base después del reinicio | 4/12/2026, 22:40 |
+| 10 | `10_logs_bff_trace_id.png` | Logs JSON del BFF con `trace_id` y transiciones del breaker | 4/12/2026, 22:44 |
+| 11 | `11_logs_reservas_mismo_trace_id.png` | El mismo `trace_id` en los logs de `reservas-service` | 4/12/2026, 22:51 |
+| 12 | `12_caos_antes.png` | Panel normal: 200 y `degradado:false` | 5/12/2026, 09:22 (terminal) |
+| 13 | `13_caos_render_suspendido.png` | `parqueadero-service` suspendido en Render | 5/12/2026, 14:26 |
+| 14 | `14_caos_parqueadero_degradado.png` | 200 con `x-degradado: parqueadero` y `degradado:true` | 5/12/2026, 14:32 |
+| 15 | `15_caos_breaker.png` | Breaker de parqueadero en `OPEN` | 5/12/2026, 14:33 |
+| 16 | `16_caos_reanudado.png` | Panel normal y ambos breakers en `CLOSED` | 5/12/2026, 14:41 |
+| 17 | `17a_caos_render_reservas_suspendido.png` | `reservas-service` suspendido en Render | 5/12/2026, 14:51 |
+| 18 | `17_caos_reservas_503.png` | 503 en el panel con la fuente crítica caída | 5/12/2026, 14:52 |
+| 19 | `17b_caos_restablecido.png` | Panel restablecido (200 y `degradado:false`) | 5/12/2026, 14:54 |
+| 20 | `aceptacion_20261203-162614.txt` | 19 comprobaciones automáticas en PASS contra las URL públicas | 3/12/2026, 16:26 |
+| 21 | `sli_20261204.txt` | Medición del SLI en caliente: 50 de 50 respuestas 200, p95 de 275,8 ms | 4/12/2026, 16:58 |
+| 22 | `18_pytest_sqlite.png` | `pytest` con SQLite | PENDIENTE |
+| 23 | `19_pytest_postgresql.png` | `pytest` con PostgreSQL real, sin pruebas saltadas | PENDIENTE |
+| 24 | `20_github_actions_verde.png` | GitHub Actions en verde | PENDIENTE |
+| 25 | `21_compose_ps.png` | Plan B local con `docker compose` | PENDIENTE |

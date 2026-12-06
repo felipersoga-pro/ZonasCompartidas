@@ -1,0 +1,9 @@
+Medición SLI/SLO ZonasCompartidas - 2026-12-04T16:58:19.221899-05:00
+Endpoint: https://bff-porteria.onrender.com/v1/panel
+Llamadas en caliente: 50
+Sin 5xx: 50/50 (100.00%)
+Errores 5xx/red: 0
+Distribución HTTP: {200: 50}
+Latencia p50: 174.87 ms
+Latencia p95: 275.76 ms
+Latencia p99: 516.17 ms

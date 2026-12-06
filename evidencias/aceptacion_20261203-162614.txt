@@ -1,0 +1,26 @@
+Prueba de Aceptación ZonasCompartidas - 2026-12-03T16:26:14.964431-05:00
+BFF: https://bff-porteria.onrender.com
+Reservas: https://reservas-service-qak0.onrender.com
+Parqueadero: https://parqueadero-service.onrender.com
+Resultado global: EXITOSO
+----------------------------------------------------------------------
+[PASS] HTTPS BFF: url=https://bff-porteria.onrender.com
+[PASS] HTTPS Reservas: url=https://reservas-service-qak0.onrender.com
+[PASS] HTTPS Parqueadero: url=https://parqueadero-service.onrender.com
+[PASS] Health BFF /health/live: HTTP 200
+[PASS] Health Reservas /health/live: HTTP 200
+[PASS] Health Reservas /health/ready: HTTP 200
+[PASS] Health Parqueadero /health/live: HTTP 200
+[PASS] Health Parqueadero /health/ready: HTTP 200
+[PASS] Sin token (401): HTTP 401
+[PASS] alg none (401): HTTP 401
+[PASS] Audiencia ajena (401): HTTP 401
+[PASS] Emisor ajeno (401): HTTP 401
+[PASS] Token vencido (401): HTTP 401
+[PASS] Sin scope (403): HTTP 403
+[PASS] Crear zona prueba (201): HTTP 201 id=3
+[PASS] Duplicado zona (409): HTTP 409
+[PASS] Cuerpo inválido (422): HTTP 422
+[PASS] ID inexistente (404): HTTP 404
+[PASS] Recurso ajeno BOLA (404): HTTP 404
+[PASS] GET /v1/panel con token válido (200): HTTP 200
