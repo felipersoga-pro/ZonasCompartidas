@@ -2,22 +2,32 @@
 
 > **Regla obligatoria:** Todas las capturas de pantalla deben incluir **fecha y hora visible** (reloj del sistema o marca temporal del panel/terminal) y **nunca exponer secretos reales** (oculta o recorta contraseñas, cadenas `ZC_DATABASE_URL` y claves privadas).
 
-## Lista de evidencias exigidas
+## Lista de evidencias
 
-| # | Evidencia exigida | Archivo sugerido | Requisitos clave | Estado |
+| # | Evidencia | Archivo | Fecha y hora | Estado |
 | :---: | :--- | :--- | :--- | :--- |
-| 1 | Servicios activos en Render (`reservas-service`, `parqueadero-service`, `bff-porteria`) | `01_render_servicios_activos.png` | Estado *Live* en los 3 servicios, URL HTTPS y **fecha visible**. | PENDIENTE |
-| 2 | Bases de Neon con sus tablas y roles separados | `02_neon_bases_y_tablas.png` | Mostrar `zonas_reservas` (`zonas`, `reservas`, `pagos`) y `zonas_parqueadero` (`visitantes`, `ingresos_parqueadero`, `pagos_parqueadero`, `config`), sin exponer contraseñas, con **fecha visible**. | PENDIENTE |
-| 3 | Logs JSON en Render con `trace_id` correlacionado | `03_render_logs_trace_id.png` | Mismo `trace_id` apareciendo en `bff-porteria` y al menos un servicio core, con placas/teléfonos enmascarados y **fecha visible**. | PENDIENTE |
-| 4 | Experimento de caos — Antes (normal) | `04_caos_antes.png` | Respuesta `200 OK` de `/v1/panel` con `degradado: false` y **fecha visible**. | PENDIENTE |
-| 5 | Experimento de caos — Durante (parqueadero caído y reservas caído) | `05_caos_durante_degradado.png` | Respuesta `200 OK` con `X-Degradado: parqueadero` y `parqueadero: null` (y/o `503` con reservas suspendido), con **fecha visible**. | PENDIENTE |
-| 6 | Experimento de caos — Después (recuperado) | `06_caos_despues_recuperado.png` | Respuesta `200 OK` con `degradado: false` tras reactivar el servicio y **fecha visible**. | PENDIENTE |
-| 7 | Ejecución de `pytest` en SQLite y en PostgreSQL | `07_pytest_sqlite_y_postgres.png` | Terminal ejecutando `python -m pytest -q` (SQLite) y con `ZC_TEST_DATABASE_URL` (PostgreSQL, 0 skipped) con **fecha visible**. | PENDIENTE |
-| 8 | GitHub Actions en verde | `08_github_actions_verde.png` | Workflow `CI ZonasCompartidas` exitoso en ambas pasadas (SQLite y PostgreSQL 17) con **fecha visible**. | PENDIENTE |
-| 9 | Plan B local (`docker compose`) funcionando | `09_docker_compose_local.png` | `docker compose ps` mostrando `postgres` y los 3 servicios *healthy* con **fecha visible**. | PENDIENTE |
-| 10 | Reporte automático de pruebas de aceptación | `aceptacion_<fecha-hora>.txt` | Generado por `python tools/prueba_aceptacion.py --bff ... --reservas ... --parqueadero ...`. | PENDIENTE |
-| 11 | Reporte automático de medición SLI/SLO | `sli_<fecha>.txt` | Generado por `python tools/medir_sli.py --bff ... --token ... --frio`. | PENDIENTE |
-
----
-
-*Nota: Reemplaza cada `PENDIENTE` por la fecha real de captura y verifica que los archivos existan en `evidencias/` antes de ejecutar `python tools/verificar_entrega.py`.*
+| 1 | Servicios activos en Render | `01_render_servicios_activos.png` | 4/12/2026 17:45 | Hecho |
+| 2 | HTTPS desde ventana de incógnito | `02_https_incognito.png` | 4/12/2026 17:51 | Hecho |
+| 3 | Panel sin token (401) y con token (200) | `03_panel_401_200.png` | 4/12/2026 17:54 | Hecho |
+| 4 | Neon, base de reservas: tablas | `04_neon_reservas_tablas.png` | 6/12/2026 14:41 | Hecho |
+| 5 | Neon, base de reservas: datos | `05_neon_reservas_datos.png` | 4/12/2026 17:57 | Hecho |
+| 6 | Neon, base de parqueadero: tablas | `06_neon_parqueadero_tablas.png` | 4/12/2026 17:59 | Hecho |
+| 7 | Persistencia, antes | `07_persistencia_antes.png` | 4/12/2026 22:31 | Hecho |
+| 8 | Reinicio del servicio en Render | `08_render_reinicio.png` | 4/12/2026 22:38 | Hecho |
+| 9 | Persistencia, después | `09_persistencia_despues.png` | 4/12/2026 22:40 | Hecho |
+| 10 | Logs del BFF con `trace_id` | `10_logs_bff_trace_id.png` | 4/12/2026 22:44 | Hecho |
+| 11 | Mismo `trace_id` en reservas | `11_logs_reservas_mismo_trace_id.png` | 4/12/2026 22:51 | Hecho |
+| 12 | Caos, antes | `12_caos_antes.png` | 5/12/2026 09:22 (terminal) | Hecho |
+| 13 | Caos, parqueadero suspendido en Render | `13_caos_render_suspendido.png` | 5/12/2026 14:26 | Hecho |
+| 14 | Caos, 200 degradado | `14_caos_parqueadero_degradado.png` | 5/12/2026 14:32 | Hecho |
+| 15 | Caos, breaker en OPEN | `15_caos_breaker.png` | 5/12/2026 14:33 | Hecho |
+| 16 | Caos, recuperación | `16_caos_reanudado.png` | 5/12/2026 14:41 | Hecho |
+| 17 | Caos, reservas suspendido en Render | `17a_caos_render_reservas_suspendido.png` | 5/12/2026 14:51 | Hecho |
+| 18 | Caos, 503 con la fuente crítica caída | `17_caos_reservas_503.png` | 5/12/2026 14:52 | Hecho |
+| 19 | Caos, restablecimiento total | `17b_caos_restablecido.png` | 5/12/2026 14:54 | Hecho |
+| 20 | Pruebas de aceptación automáticas | `aceptacion_20261203-162614.txt` | 3/12/2026 16:26 | Hecho (19 en PASS) |
+| 21 | Medición del SLI | `sli_20261204.txt` | 4/12/2026 | Hecho |
+| 22 | `pytest` con SQLite | `18_pytest_sqlite.png` | 6/12/2026 14:17 | Hecho |
+| 23 | `pytest` con PostgreSQL | `19_pytest_postgresql.png` | 6/12/2026 14:20 | Hecho |
+| 24 | GitHub Actions en verde | `20_github_actions_verde.png` | 6/12/2026 14:28 | Hecho |
+| 25 | Plan B local con `docker compose` | `21_compose_ps.png` | 6/12/2026 14:37 | Hecho |

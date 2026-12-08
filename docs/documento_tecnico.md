@@ -1,42 +1,58 @@
 # Documento Técnico de Arquitectura de Software — ZonasCompartidas
 
-**Proyecto:** ZonasCompartidas (Microservicios de Reservas de Zonas Comunes y Parqueadero de Visitantes)  
-**Asignatura:** Fundamentos de Arquitectura de Software — Politécnico Internacional  
-**Evaluación:** Parcial Final (Despliegue en la Nube)  
-**Estudiante / Autor:** Andrés Felipe Rivera Sogamoso  
-**Fecha de entrega:** 6 de diciembre de 2026  
+**Institución:** Politécnico Internacional I.E.S.  
+**Asignatura:** Fundamentos de Arquitectura de Software (código 1419) — Ciclo VIII  
+**Docente:** Edgar Humberto Angel Millán  
+**Evaluación:** Parcial Final — Tercer Corte (50 %)  
+**Estudiante / Autor:** Andrés Felipe Rivera Sogamoso (modalidad individual)  
+**Fecha de entrega:** 7 de diciembre de 2026  
 
 ---
 
-## 1. Resumen
+## 1. Resumen Ejecutivo
 
-ZonasCompartidas es un sistema distribuido de microservicios orientado a conjuntos residenciales que separa dos dominios centrales: la gestión de zonas comunes con reservas por franja única, pagos simulados y cancelación con reembolso (`reservas_service`), y el control vehicular de parqueadero de visitantes con cupos y cobro por hora (`parqueadero_service`). Ambos dominios se integran en un servicio compuesto orientado al puesto de vigilancia (`bff_porteria`) que ofrece un panel unificado bajo `/v1/panel`.
+**ZonasCompartidas** es un sistema distribuido de microservicios orientado a conjuntos residenciales que separa dos dominios centrales: la gestión de zonas comunes con reservas por franja única, pagos simulados y cancelación con reembolso (`reservas-service`), y el control vehicular de parqueadero de visitantes con cupos y cobro por hora (`parqueadero-service`). Ambos dominios se integran en un servicio compuesto orientado al puesto de vigilancia (`bff-porteria`) que expone un panel unificado bajo `/v1/panel`.
 
-Respecto a la entrega anterior, la arquitectura evolucionó hacia un despliegue productivo en la nube usando **Render** (servicios web con HTTPS gestionado) y **Neon** (PostgreSQL 17 gestionado con una base y rol exclusivo por servicio core), migrando la persistencia a **SQLAlchemy 2 async + asyncpg** y la autenticación a **JWT RS256** (solo clave pública o JWKS en los microservicios, sin secretos simétricos compartidos).
+Respecto al Parcial 2, la arquitectura evolucionó hacia un despliegue productivo en la nube usando **Render** (servicios web con HTTPS gestionado) y **Neon** (PostgreSQL 17 gestionado con bases y roles aislados por servicio core), migrando la persistencia a **SQLAlchemy 2 async + asyncpg** y la autenticación a **JWT RS256** (solo clave pública o JWKS en los microservicios, sin secretos simétricos compartidos).
 
-- **URL pública del BFF (`/v1/panel`):** https://bff-porteria.onrender.com
-- **URL pública de `reservas-service`:** https://reservas-service-qak0.onrender.com
-- **URL pública de `parqueadero-service`:** https://parqueadero-service.onrender.com
-- **Repositorio en GitHub:** https://github.com/felipersoga-pro/ZonasCompartidas
-- **Etiqueta de entrega:** `entrega-final`
+| Campo | Detalle del Proyecto |
+| :--- | :--- |
+| **Dominio** | Gestión de reservas de zonas comunes y control de parqueadero de visitantes en portería |
+| **Autor (Modalidad Individual)** | Andrés Felipe Rivera Sogamoso |
+| **URL pública del BFF (`/v1/panel`)** | `https://bff-porteria.onrender.com` |
+| **URL pública de `reservas-service`** | `https://reservas-service-qak0.onrender.com` |
+| **URL pública de `parqueadero-service`** | `https://parqueadero-service.onrender.com` |
+| **Repositorio en GitHub** | `https://github.com/felipersoga-pro/ZonasCompartidas` |
+| **Etiqueta de entrega** | `entrega-final` |
+| **Proveedores en la nube** | Render (servicios web HTTPS) · Neon (bases PostgreSQL gestionadas) |
+| **Fecha de entrega** | 7 de diciembre de 2026 |
 
 ---
 
-## 2. Arquitectura final
+## 2. Arquitectura Final
 
 ### 2.1 Vista de contenedores (C4 Nivel 2)
 
-El diagrama de contenedores actualizado se encuentra en `docs/c4-nivel2.mmd` (para exportar a PNG con Mermaid CLI: `npx @mermaid-js/mermaid-cli -i docs/c4-nivel2.mmd -o docs/img/c4-nivel2.png`). La secuencia ante fallas está documentada en `docs/secuencia-falla.mmd`.
+El diagrama de contenedores actualizado se encuentra en `docs/c4-nivel2.mmd` (exportación PNG: `npx @mermaid-js/mermaid-cli -i docs/c4-nivel2.mmd -o docs/img/c4-nivel2.png`). La secuencia ante fallas está documentada en `docs/secuencia-falla.mmd`.
 
-El sistema prescinde de Traefik en producción porque Render termina TLS/HTTPS automáticamente en cada servicio web. `bff-porteria` actúa como el punto de entrada documentado para el personal de vigilancia, mientras cada servicio core mantiene su propia base de datos PostgreSQL en Neon sin compartir tablas ni credenciales.
+El sistema prescinde de Traefik en producción porque Render termina TLS/HTTPS automáticamente en cada servicio web. `bff-porteria` actúa como el único punto de entrada documentado para el personal de vigilancia, mientras cada servicio core mantiene su propia base de datos PostgreSQL en Neon sin compartir tablas ni credenciales.
+
+```mermaid
+flowchart LR
+    C[Cliente Portería<br/>HTTPS + Bearer JWT] -->|/v1/panel| BFF[bff-porteria<br/>Compuesto · FastAPI<br/>Valida JWT · Agrega · Degrada]
+    BFF -->|httpx + Breaker| RES[reservas-service<br/>Core · Fuente Crítica<br/>FastAPI + SQLAlchemy]
+    BFF -->|httpx + Breaker| PAR[parqueadero-service<br/>Core · Fuente Opcional<br/>FastAPI + SQLAlchemy]
+    RES -->|asyncpg + TLS| DBR[(Neon: ZC-reservas<br/>PostgreSQL)]
+    PAR -->|asyncpg + TLS| DBP[(Neon: ZC-parqueadero<br/>PostgreSQL)]
+```
 
 ### 2.2 Clasificación de servicios (Core vs Compuesto)
 
-| Servicio | Tipo | Rol arquitectónico | Base de datos propia | Salud |
-| :--- | :--- | :--- | :--- | :--- |
-| `reservas-service` | Core | Gestiona zonas comunes, reservas por franja única, expiración de bloqueos, pagos simulados y cancelaciones. | Sí (`zonas_reservas`, rol `reservas_user`) | `/health/ready`, `/health/live` |
-| `parqueadero-service` | Core | Gestiona visitantes, ingresos, salidas, cálculo de horas/cobro, control de cupos y configuración de parqueadero. | Sí (`zonas_parqueadero`, rol `parqueadero_user`) | `/health/ready`, `/health/live` |
-| `bff-porteria` | Compuesto (BFF) | Agrega en paralelo las reservas confirmadas de hoy (fuente crítica) y ocupación del parqueadero (fuente opcional). Orquesta timeouts, retry, circuit breaker y degradación grácil. | No (sin estado persistente) | `/health/live`, `/health/breakers` |
+| Servicio | Tipo | Rol arquitectónico | Criticidad en BFF | Base de datos propia | Salud |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `reservas-service` | Core | Gestiona zonas comunes, reservas por franja única, expiración de bloqueos, pagos simulados y cancelaciones. | Crítica (su caída produce `503` en el panel) | Sí (`ZC-reservas` / `zonas_reservas`, rol `reservas_user`) | `/health/ready`, `/health/live` |
+| `parqueadero-service` | Core | Gestiona visitantes, ingresos, salidas, cálculo de horas/cobro, control de cupos y configuración de parqueadero. | Opcional (su caída degrada el panel con `200`) | Sí (`ZC-parqueadero` / `zonas_parqueadero`, rol `parqueadero_user`) | `/health/ready`, `/health/live` |
+| `bff-porteria` | Compuesto (BFF) | Agrega en paralelo las reservas confirmadas de hoy (fuente crítica) y ocupación del parqueadero (fuente opcional). Orquesta timeouts, retry, circuit breaker y degradación grácil. | Punto de entrada único | No (sin estado persistente) | `/health/live`, `/health/breakers` |
 
 ### 2.3 Rutas públicas `/v1` y estado de compatibilidad
 
@@ -66,7 +82,7 @@ El sistema prescinde de Traefik en producción porque Render termina TLS/HTTPS a
 
 **ADR-02: Migración de SQLite por archivo a PostgreSQL gestionado en Neon (SQLAlchemy 2 async + asyncpg)**
 - **Contexto:** Los contenedores en Render tienen sistema de archivos efímero; almacenar bases SQLite en disco provoca pérdida total de datos ante cada reinicio o redespliegue.
-- **Decisión:** Adoptar PostgreSQL 17 en Neon con dos bases y dos roles completamente aislados (`zonas_reservas`/`reservas_user` y `zonas_parqueadero`/`parqueadero_user`), accedidos mediante SQLAlchemy 2 async + `asyncpg` (conservando `aiosqlite` solo para pruebas unitarias locales rápidas).
+- **Decisión:** Adoptar PostgreSQL 17 en Neon con dos bases y dos roles completamente aislados (`ZC-reservas`/`reservas_user` y `ZC-parqueadero`/`parqueadero_user`), accedidos mediante SQLAlchemy 2 async + `asyncpg` (conservando `aiosqlite` solo para pruebas unitarias locales rápidas).
 - **Alternativas descartadas:** Montar discos persistentes con SQLite en Render (no disponible en plan free e impide escalamiento horizontal) o compartir una sola base entre ambos core (viola aislamiento de datos).
 - **Consecuencias:** Persistencia real que sobrevive reinicios, cumplimiento estricto de restricciones `UNIQUE`, `CHECK` e índices parciales en motor relacional y pool configurado para conexiones cortas en la nube (`pool_pre_ping=True`, `pool_recycle=240`, `pool_size=3`, `max_overflow=2`).
 
@@ -79,14 +95,33 @@ El sistema prescinde de Traefik en producción porque Render termina TLS/HTTPS a
 
 ## 3. Diagrama de despliegue y configuración por servicio
 
-El diagrama de despliegue completo (GitHub + GitHub Actions + Render + Neon) se encuentra en `docs/despliegue.mmd` (exportación PNG: `npx @mermaid-js/mermaid-cli -i docs/despliegue.mmd -o docs/img/despliegue.png`).
+El diagrama de despliegue completo (GitHub + GitHub Actions + Render + Neon) se encuentra en `docs/despliegue.mmd` (exportación PNG: `npx @mermaid-js/mermaid-cli -i docs/despliegue.mmd -o docs/img/despliegue.png`). Todos los servicios se ejecutan sobre Render con HTTPS automático y se conectan por TLS a dos proyectos PostgreSQL separados en Neon. Ningún secreto, contraseña ni clave privada se almacena en el repositorio Git.
+
+```mermaid
+flowchart TB
+    subgraph Render["Render Web Services (HTTPS · Python 3.13 · Uvicorn)"]
+        BFF["bff-porteria.onrender.com<br/>Health Check: /health/live<br/>Timeouts: 15 s conexión / 60 s lectura"]
+        RES["reservas-service-qak0.onrender.com<br/>Health Check: /health/ready"]
+        PAR["parqueadero-service.onrender.com<br/>Health Check: /health/ready"]
+        BFF -->|HTTPS + traceparent| RES
+        BFF -->|HTTPS + traceparent| PAR
+    end
+
+    subgraph Neon["Neon PostgreSQL Gestionado (TLS)"]
+        DBR[("Proyecto: ZC-reservas<br/>Tablas: zonas, reservas, pagos")]
+        DBP[("Proyecto: ZC-parqueadero<br/>Tablas: visitantes, ingresos_parqueadero, pagos_parqueadero, config")]
+    end
+
+    RES -->|asyncpg ssl=True| DBR
+    PAR -->|asyncpg ssl=True| DBP
+```
 
 ### 3.1 Matriz de variables de entorno (sin valores reales)
 
 | Variable | `reservas-service` | `parqueadero-service` | `bff-porteria` | Origen en Render |
 | :--- | :---: | :---: | :---: | :--- |
 | `PYTHON_VERSION` | Sí | Sí | Sí | Valor en `render.yaml` (`3.13`) + `.python-version` |
-| `ZC_DATABASE_URL` | Obligatoria | Obligatoria | No aplica | `sync: false` (cadena propia de cada base Neon) |
+| `ZC_DATABASE_URL` | Obligatoria | Obligatoria | No aplica | `sync: false` (cadena secreta propia de cada base Neon) |
 | `ZC_JWT_PUBLIC_KEY` | Obligatoria* | Obligatoria* | Obligatoria* | `sync: false` (PEM en una línea con `\n`) |
 | `ZC_JWKS_URL` | Opcional* | Opcional* | Opcional* | `sync: false` (alternativa a `ZC_JWT_PUBLIC_KEY`) |
 | `ZC_JWT_ISSUER` | Obligatoria | Obligatoria | Obligatoria | Configuración no sensible |
@@ -95,8 +130,8 @@ El diagrama de despliegue completo (GitHub + GitHub Actions + Render + Neon) se 
 | `ZC_HOLD_MINUTES` | Obligatoria | No aplica | No aplica | Parámetro de negocio (`15`) |
 | `ZC_CAPACIDAD_PARQUEADERO` | No aplica | Obligatoria | No aplica | Parámetro de negocio (`20`) |
 | `ZC_TARIFA_HORA_PARQUEADERO` | No aplica | Obligatoria | No aplica | Parámetro de negocio (`5000`) |
-| `ZC_RESERVAS_URL` | No aplica | No aplica | Obligatoria | `sync: false` (URL HTTPS de `reservas-service`) |
-| `ZC_PARQUEADERO_URL` | No aplica | No aplica | Obligatoria | `sync: false` (URL HTTPS de `parqueadero-service`) |
+| `ZC_RESERVAS_URL` | No aplica | No aplica | Obligatoria | `sync: false` (`https://reservas-service-qak0.onrender.com`) |
+| `ZC_PARQUEADERO_URL` | No aplica | No aplica | Obligatoria | `sync: false` (`https://parqueadero-service.onrender.com`) |
 | `ZC_TIMEOUT_CONEXION_MS` | No aplica | No aplica | Obligatoria | `15000` |
 | `ZC_TIMEOUT_LECTURA_MS` | No aplica | No aplica | Obligatoria | `60000` |
 | `ZC_REINTENTOS_MAX` | No aplica | No aplica | Obligatoria | `2` |
@@ -113,9 +148,9 @@ El diagrama de despliegue completo (GitHub + GitHub Actions + Render + Neon) se 
 
 ## 4. Modelo de datos
 
-No existen claves foráneas ni lecturas cruzadas entre bases de datos de distintos servicios. Todas las columnas temporales utilizan `DateTime(timezone=True)` operando en zona horaria `America/Bogota`.
+No existen claves foráneas ni lecturas cruzadas entre bases de datos de distintos servicios. Cada servicio núcleo administra su esquema de forma reproducible al arrancar mediante SQLAlchemy 2 asíncrono (`Base.metadata.create_all`) con siembra idempotente cuando aplica. Todas las columnas temporales utilizan `DateTime(timezone=True)` operando en zona horaria `America/Bogota`.
 
-### 4.1 Servicio `reservas-service` (`docs/er-reservas.mmd`)
+### 4.1 Servicio `reservas-service` (`docs/er-reservas.mmd`, base `ZC-reservas`)
 - **`zonas`:** clave primaria `id`, restricción `UNIQUE(nombre)` para impedir zonas duplicadas (capturada como `IntegrityError` -> HTTP 409). Soporta ciclo CRUD completo incluyendo `PATCH` y `DELETE` (rechaza eliminación con 409 si posee reservas asociadas).
 - **`reservas`:** clave primaria `id`, `FK(zona_id -> zonas.id ON DELETE RESTRICT)`.
   - Restricción `UNIQUE(slot_key)` con formato `<zona_id>|<fecha>|<franja>`: impone exclusividad transaccional bajo concurrencia real (dos peticiones simultáneas sobre la misma franja producen exactamente un `201` y un `409`). Al cancelar o expirar, `slot_key` recibe un sufijo único para liberar el horario sin perder trazabilidad histórica.
@@ -123,22 +158,22 @@ No existen claves foráneas ni lecturas cruzadas entre bases de datos de distint
   - Índices compuestos `(residente_id, fecha)` y `(zona_id, fecha)`: optimizan las consultas frecuentes `/v1/reservas/mias`, `/v1/reservas/hoy` y `/v1/zonas/{zid}/disponibilidad`.
 - **`pagos`:** clave primaria `id`, `FK(reserva_id -> reservas.id ON DELETE CASCADE)` con índice `ix_pagos_reserva_id` para consultas de pago y actualización de reembolsos.
 
-### 4.2 Servicio `parqueadero-service` (`docs/er-parqueadero.mmd`)
+### 4.2 Servicio `parqueadero-service` (`docs/er-parqueadero.mmd`, base `ZC-parqueadero`)
 - **`visitantes`:** clave primaria `id` y restricción `UNIQUE(placa)` tras normalización en mayúsculas sin guiones ni espacios.
 - **`ingresos_parqueadero`:** clave primaria `id`, `FK(visitante_id -> visitantes.id ON DELETE RESTRICT)`.
   - Índice único parcial `uq_ingresos_placa_abierto` sobre `(placa) WHERE salida IS NULL` (declarado con `postgresql_where` y `sqlite_where`): garantiza en base de datos que un vehículo no pueda tener dos ingresos simultáneos abiertos (HTTP 409) y, al mismo tiempo, permite múltiples ingresos históricos una vez registrada la salida.
 - **`pagos_parqueadero`:** clave primaria `id`, índice sobre `ingreso_id` para auditoría de recaudo.
 - **`config`:** tabla clave-valor (`clave PK`, `valor`, `actualizado_en`) sembrada de forma idempotente en el `lifespan` únicamente si se encuentra vacía.
 
-### 4.3 Normalización de conexiones y pool PostgreSQL (`nucleo/db.py`)
-`normalizar_url()` convierte `postgresql://` en `postgresql+asyncpg://`, traduce `sslmode=require` en `connect_args["ssl"] = True`, descarta `channel_binding` (parámetro de `libpq` que `asyncpg` rechaza) y fija timeout de conexión en 30 s. El pool en PostgreSQL usa `pool_pre_ping=True`, `pool_recycle=240`, `pool_size=3` y `max_overflow=2`, adecuado para conexiones limitadas y suspensiones del plan gratuito de Neon.
+### 4.3 Normalización de conexiones, pool PostgreSQL y sondas (`nucleo/db.py`)
+`normalizar_url()` convierte `postgresql://` en `postgresql+asyncpg://`, traduce `sslmode=require` en `connect_args["ssl"] = True`, descarta `channel_binding` (parámetro de `libpq` que `asyncpg` rechaza) y fija timeout de conexión en 30 s. El pool en PostgreSQL usa `pool_pre_ping=True`, `pool_recycle=240`, `pool_size=3` y `max_overflow=2` para tolerar suspensiones del plan gratuito de Neon. `/health/ready` en cada servicio core ejecuta `SELECT 1` exclusivamente sobre su propia base (`db.sonda`), devolviendo `503` si su base no responde, mientras `/health/live` responde `200` mientras el proceso esté activo.
 
 ---
 
 ## 5. Resiliencia y experimento de caos
 
 ### 5.1 Parámetros reales configurados en el BFF (`bff-porteria`)
-Todos los parámetros se cargan obligatoriamente desde variables `ZC_` y viven únicamente en la capa del BFF (los servicios core no reintentan):
+Todos los parámetros se cargan obligatoriamente desde variables `ZC_` y viven únicamente en la capa del BFF (los servicios core no reintentan), aislando cada dependencia con su propio cliente `httpx.AsyncClient` (patrón mamparo) y su propio circuit breaker:
 
 - **Timeout de conexión por intento (`ZC_TIMEOUT_CONEXION_MS`):** 15.000 ms (15 s).
 - **Timeout de lectura por intento (`ZC_TIMEOUT_LECTURA_MS`):** 60.000 ms (60 s), dimensionado para absorber arranques en frío de servicios dormidos en Render Free (~30 a 50 s).
@@ -239,6 +274,8 @@ Como el BFF consulta `reservas-service` y `parqueadero-service` en paralelo con 
 | **Duration (Duración)** | Latencia p95 en `/v1/panel` (servicios calientes) | p95 menor o igual a 2.000 ms en caliente (llamada en frío registrada aparte) | p50 174,9 ms, p95 275,8 ms y p99 516,2 ms: cumple el objetivo | 4/12/2026, 16:58 | `evidencias/sli_20261204.txt` |
 | **Duration (frío)** | Primera llamada tras más de 15 minutos sin tráfico (el servicio gratuito está dormido) | Respuesta dentro del timeout combinado (60 s de lectura por intento) y de las tres búsquedas del arranque en frío | 22,5 s en el primer acceso al BFF dormido (5/12/2026, 14:27:40); esa respuesta fue 401 por un token no válido, por lo que mide solo el despertar del BFF | 5/12/2026, 14:27 | Terminal (`curl` con `time_total`) |
 
+> **Nota sobre arranque en frío:** los servicios gratuitos de Render se duermen tras 15 minutos sin tráfico; el primer acceso tarda decenas de segundos en reactivar el contenedor, mientras que un plan de pago mantiene las instancias activas de forma continua eliminando esta latencia inicial.
+
 ---
 
 ## 8. Runbook operacional
@@ -248,14 +285,19 @@ Como el BFF consulta `reservas-service` y `parqueadero-service` en paralelo con 
    - Verificar que GitHub Actions (`.github/workflows/ci.yml`) termine en verde en las pasadas de SQLite y PostgreSQL 17.
    - Render inicia auto-deploy de los 3 servicios; confirmar en la consola de Render que los builds usen Python 3.13 y pasen los healthchecks (`/health/ready` en core, `/health/live` en BFF).
 2. **Calentar servicios antes de pruebas o sustentación:**
-   - Ejecutar `python tools/calentar.py <URL_RESERVAS> <URL_PARQUEADERO> <URL_BFF>/health/live`.
-   - Esperar confirmación `[OK]` de los tres servicios (hasta 12 intentos cada 5 s).
+   - Ejecutar una sola vez (10 minutos antes de la sustentación):
+     ```bash
+     python tools/calentar.py https://reservas-service-qak0.onrender.com https://parqueadero-service.onrender.com https://bff-porteria.onrender.com
+     ```
+   - Esperar confirmación `[OK]` de los tres servicios (hasta 12 intentos cada 5 s). No ejecutar en bucle continuo para no agotar la cuota mensual de horas.
 3. **Reiniciar un servicio:**
-   - En Render: entrar al servicio -> **Manual Deploy** -> **Restart service** (o **Deploy latest commit**).
+   - En Render: entrar al servicio -> **Manual Deploy** -> **Restart service** (o **Deploy latest commit**). La persistencia reside íntegramente en Neon, por lo que los datos no se pierden.
    - Verificar recuperación en `/health/ready` (core) o `/health/live` (BFF).
 4. **Revertir un despliegue defectuoso:**
-   - En Render: abrir la pestaña **Events / Deploys** del servicio -> seleccionar el último despliegue estable -> **Rollback to this deploy** (o `git revert <commit>` y `push` a `main`).
-5. **Respuesta ante fallas comunes:**
+   - En Render: abrir la pestaña **Events / Deploys** del servicio -> seleccionar el último despliegue estable -> **Rollback to this deploy** (o `git revert <commit>` y `push` a `main`). Los cambios de variables de entorno se aplican directamente desde *Environment*.
+5. **Plan B local con Docker Compose:**
+   - Ante una caída general del proveedor en la nube, configurar `.env` local y ejecutar `docker compose up -d --build` para levantar PostgreSQL 17 y los tres servicios en estado `healthy`.
+6. **Respuesta ante fallas comunes:**
    - **`/health/ready` en 503:** revisar `ZC_DATABASE_URL` en Render, estado de la base en Neon y permisos del rol (`reservas_user` o `parqueadero_user`). `/health/live` debe seguir en 200.
    - **`502 Bad Gateway` en primera petición:** servicio dormido por inactividad en Render Free; ejecutar `tools/calentar.py`.
    - **`X-Degradado: parqueadero` en `/v1/panel`:** revisar estado de `parqueadero-service` y consultar `/health/breakers` en el BFF; la operación de reservas continúa disponible.
@@ -266,7 +308,7 @@ Como el BFF consulta `reservas-service` y `parqueadero-service` en paralelo con 
 ## 9. Límites, costos y plan de migración
 
 ### 9.1 Límites del plan gratuito y riesgos operativos
-Fuentes oficiales consultadas el **5 de diciembre de 2026**: render.com/pricing, render.com/docs/free, neon.com/pricing y neon.com/docs/introduction/plans.
+Fuentes oficiales consultadas el **5 de diciembre de 2026**: `render.com/pricing`, `render.com/docs/free`, `neon.com/pricing` y `neon.com/docs/introduction/plans`.
 
 - **Render (servicios web Free, espacio de trabajo Hobby):**
   - Cada espacio de trabajo recibe **750 horas de instancia gratuitas por mes**, compartidas por los tres servicios mientras estén activos. Los servicios dormidos no consumen horas. Si se agotan, Render suspende todos los servicios gratuitos hasta el mes siguiente.
@@ -303,8 +345,8 @@ Cifras oficiales en dólares estadounidenses, consultadas el **5 de diciembre de
 - **Total orientativo:** entre US$ 21 y US$ 85 al mes según el nivel de disponibilidad elegido.
 
 ### 9.3 Plan de migración a producción formal
-1. **Fase A (Continuidad sin cold starts):** migrar los 3 Web Services de Render de plan Free a plan pago siempre activo y habilitar mínimo 2 réplicas para `bff-porteria` y `reservas-service`.
-2. **Fase B (Persistencia y backups):** migrar Neon a plan con mayor cuota de cómputo, backups automáticos PITR (Point-in-Time Recovery) y `pgBouncer` / connection pooling nativo de Neon; incorporar migraciones versionadas con Alembic.
+1. **Fase A (Continuidad sin cold starts):** migrar los 3 Web Services de Render de plan Free a plan pago siempre activo (por ejemplo 0,5 CPU por servicio) y habilitar réplicas para alta disponibilidad en `bff-porteria` y `reservas-service`.
+2. **Fase B (Persistencia y backups):** migrar los proyectos de Neon a plan con mayor cuota de cómputo (Launch/Scale), habilitar backups automáticos PITR (Point-in-Time Recovery) y `pgBouncer` / connection pooling nativo de Neon; incorporar migraciones versionadas con Alembic.
 3. **Fase C (Identidad y observabilidad):** sustituir emisión local por un IdP gestionado con rotación automática vía `ZC_JWKS_URL` (ya soportado en `nucleo/seguridad.py`) y activar exportación OTLP (`ZC_OTLP_ENDPOINT`) hacia un colector externo con alertas sobre SLI/SLO.
 
 ---
@@ -323,7 +365,7 @@ Todos los archivos están en la carpeta `evidencias/`. Las horas son de Colombia
 | 1 | `01_render_servicios_activos.png` | Los tres servicios en estado *Deployed*, Python 3, región Virginia | 4/12/2026, 17:45 |
 | 2 | `02_https_incognito.png` | `https://bff-porteria.onrender.com/health/live` responde `{"status":"live"}` desde una ventana de incógnito | 4/12/2026, 17:51 |
 | 3 | `03_panel_401_200.png` | `/v1/panel` sin token da 401 y con token da 200 | 4/12/2026, 17:54 |
-| 4 | `04_neon_reservas_tablas.png` | Base de reservas con `zonas`, `reservas` y `pagos`, con sus índices únicos | PENDIENTE (repetir con el reloj visible) |
+| 4 | `04_neon_reservas_tablas.png` | Base de reservas con `zonas`, `reservas` y `pagos`, con sus índices únicos | 6/12/2026, 14:41 |
 | 5 | `05_neon_reservas_datos.png` | Consulta de la tabla `reservas` con una fila | 4/12/2026, 17:57 |
 | 6 | `06_neon_parqueadero_tablas.png` | Base de parqueadero con `config`, `ingresos_parqueadero`, `pagos_parqueadero` y `visitantes`, sin tablas de reservas | 4/12/2026, 17:59 |
 | 7 | `07_persistencia_antes.png` | Lectura de la fila de `reservas` antes de la verificación final | 4/12/2026, 22:31 |
@@ -341,7 +383,7 @@ Todos los archivos están en la carpeta `evidencias/`. Las horas son de Colombia
 | 19 | `17b_caos_restablecido.png` | Panel restablecido (200 y `degradado:false`) | 5/12/2026, 14:54 |
 | 20 | `aceptacion_20261203-162614.txt` | 19 comprobaciones automáticas en PASS contra las URL públicas | 3/12/2026, 16:26 |
 | 21 | `sli_20261204.txt` | Medición del SLI en caliente: 50 de 50 respuestas 200, p95 de 275,8 ms | 4/12/2026, 16:58 |
-| 22 | `18_pytest_sqlite.png` | `pytest` con SQLite | PENDIENTE |
-| 23 | `19_pytest_postgresql.png` | `pytest` con PostgreSQL real, sin pruebas saltadas | PENDIENTE |
-| 24 | `20_github_actions_verde.png` | GitHub Actions en verde | PENDIENTE |
-| 25 | `21_compose_ps.png` | Plan B local con `docker compose` | PENDIENTE |
+| 22 | `18_pytest_sqlite.png` | `pytest` con SQLite: 32 pruebas aprobadas y 5 saltadas (las de PostgreSQL) | 6/12/2026, 14:17 |
+| 23 | `19_pytest_postgresql.png` | `pytest` con PostgreSQL 17 real: 37 pruebas aprobadas, ninguna saltada, y las 5 pruebas `postgres` en `PASSED` | 6/12/2026, 14:20 |
+| 24 | `20_github_actions_verde.png` | GitHub Actions, ejecución n.º 2 («Evidencias reales y documentación actualizada», commit `c99d92c`): estado *Success* en 42 s | 6/12/2026, 14:28 |
+| 25 | `21_compose_ps.png` | Plan B local: `postgres`, `reservas-service`, `parqueadero-service` y `bff-porteria` en estado *healthy* | 6/12/2026, 14:37 |
