@@ -36,7 +36,7 @@
 
 ## Verificación de contenido del paquete ZIP
 
-- [x] `docs/ficha_entrega.md` diligenciada (sin `PENDIENTE` ni credenciales expuestas)
+- [x] `docs/ficha_entrega.md` diligenciada (sin marcas pendientes ni credenciales expuestas)
 - [x] `docs/documento_tecnico.pdf` exportado desde la versión final de `docs/documento_tecnico.md` (máx. 15 páginas)
 - [x] `docs/declaracion_herramientas.pdf` diligenciada y firmada
 - [x] Carpeta `evidencias/` completa con capturas con fecha visible, `aceptacion_*.txt` y `sli_*.txt`
